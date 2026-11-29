@@ -1,0 +1,386 @@
+{
+  "nodes": [
+    {
+      "name": "EdgeCDN",
+      "kind": "CDN",
+      "description": "Global content delivery network handling TLS termination, DDoS mitigation, and static asset caching."
+    },
+    {
+      "name": "ApiGateway",
+      "kind": "Gateway",
+      "description": "Central ingress proxy routing REST and GraphQL traffic, enforcing rate limits and API key validation."
+    },
+    {
+      "name": "AuthService",
+      "kind": "Microservice",
+      "description": "Handles OAuth2 login, OpenID Connect federation, JWT token issuance, and refresh token rotation."
+    },
+    {
+      "name": "UserService",
+      "kind": "Microservice",
+      "description": "Manages customer profiles, shipping addresses, account preferences, and GDPR deletion requests."
+    },
+    {
+      "name": "CatalogService",
+      "kind": "Microservice",
+      "description": "Serves product metadata, pricing tiers, SKU variants, and category hierarchies."
+    },
+    {
+      "name": "SearchIndexer",
+      "kind": "Worker",
+      "description": "Consumes catalog change events to build inverted indexes and autocomplete suggestions."
+    },
+    {
+      "name": "InventoryService",
+      "kind": "Microservice",
+      "description": "Tracks real-time warehouse stock levels, soft reservations during checkout, and backorder thresholds."
+    },
+    {
+      "name": "CartService",
+      "kind": "Microservice",
+      "description": "Maintains ephemeral shopping carts, promotional coupon codes, and tax estimates."
+    },
+    {
+      "name": "OrderService",
+      "kind": "Microservice",
+      "description": "Orchestrates checkout state machines, order lifecycle transitions, and saga compensations."
+    },
+    {
+      "name": "PaymentService",
+      "kind": "Microservice",
+      "description": "Processes credit card charges, digital wallet captures, refunds, and PCI-DSS tokenization."
+    },
+    {
+      "name": "FraudEngine",
+      "kind": "MLService",
+      "description": "Scores transactions in real time using gradient-boosted models to detect stolen cards and account takeover."
+    },
+    {
+      "name": "BillingLedger",
+      "kind": "Microservice",
+      "description": "Immutable double-entry accounting ledger recording merchant payouts, fees, and financial reconciliation."
+    },
+    {
+      "name": "NotificationService",
+      "kind": "Microservice",
+      "description": "Dispatches transactional emails, SMS alerts, and mobile push notifications using templated payloads."
+    },
+    {
+      "name": "ShippingService",
+      "kind": "Microservice",
+      "description": "Integrates with third-party logistics carriers to generate shipping labels and track parcel delivery."
+    },
+    {
+      "name": "RecommendationEngine",
+      "kind": "MLService",
+      "description": "Generates personalized product carousels using collaborative filtering and user session embeddings."
+    },
+    {
+      "name": "AnalyticsPipeline",
+      "kind": "Worker",
+      "description": "Streams clickstream and conversion events into the analytical data warehouse for BI dashboards."
+    },
+    {
+      "name": "UserDB",
+      "kind": "PostgreSQL",
+      "description": "Primary relational database storing hashed credentials, user identities, and role permissions."
+    },
+    {
+      "name": "CatalogDB",
+      "kind": "MongoDB",
+      "description": "Document database holding flexible product attributes, localized descriptions, and media links."
+    },
+    {
+      "name": "InventoryDB",
+      "kind": "PostgreSQL",
+      "description": "ACID-compliant database using row-level locking to prevent overselling limited stock."
+    },
+    {
+      "name": "OrderDB",
+      "kind": "PostgreSQL",
+      "description": "Transactional relational store persisting customer orders, line items, and shipment statuses."
+    },
+    {
+      "name": "LedgerDB",
+      "kind": "CockroachDB",
+      "description": "Distributed geo-replicated SQL database ensuring strict serializability for financial balances."
+    },
+    {
+      "name": "SessionCache",
+      "kind": "Redis",
+      "description": "In-memory key-value cluster storing active JWT blocklists, rate-limit counters, and shopping carts."
+    },
+    {
+      "name": "ProductSearchCluster",
+      "kind": "Elasticsearch",
+      "description": "Full-text search engine powering faceted filtering, typo tolerance, and relevance ranking."
+    },
+    {
+      "name": "EventBus",
+      "kind": "Kafka",
+      "description": "High-throughput distributed event streaming backbone decoupling domain microservices."
+    },
+    {
+      "name": "DataWarehouse",
+      "kind": "Snowflake",
+      "description": "Cloud analytical warehouse storing historical sales, cohort retention, and attribution tables."
+    },
+    {
+      "name": "ObjectStorage",
+      "kind": "S3",
+      "description": "Durable blob storage for high-resolution product images, PDF invoices, and database backups."
+    },
+    {
+      "name": "StripeGateway",
+      "kind": "ExternalAPI",
+      "description": "External payment processor handling card network authorization and 3D Secure challenges."
+    },
+    {
+      "name": "SendGridAPI",
+      "kind": "ExternalAPI",
+      "description": "Third-party email delivery provider managing DKIM signing, bounce webhooks, and deliverability."
+    },
+    {
+      "name": "SecretManager",
+      "kind": "Vault",
+      "description": "Centralized secrets store rotating database credentials, TLS certificates, and encryption keys."
+    },
+    {
+      "name": "ObservabilityStack",
+      "kind": "Monitoring",
+      "description": "Collects OpenTelemetry distributed traces, Prometheus metrics, and structured application logs."
+    }
+  ],
+  "edges": [
+    {
+      "source": "EdgeCDN",
+      "target": "ApiGateway",
+      "label": "forwards_traffic_to"
+    },
+    {
+      "source": "EdgeCDN",
+      "target": "ObjectStorage",
+      "label": "caches_assets_from"
+    },
+    {
+      "source": "ApiGateway",
+      "target": "AuthService",
+      "label": "validates_tokens_with"
+    },
+    {
+      "source": "ApiGateway",
+      "target": "UserService",
+      "label": "routes_requests_to"
+    },
+    {
+      "source": "ApiGateway",
+      "target": "CatalogService",
+      "label": "routes_requests_to"
+    },
+    {
+      "source": "ApiGateway",
+      "target": "CartService",
+      "label": "routes_requests_to"
+    },
+    {
+      "source": "ApiGateway",
+      "target": "OrderService",
+      "label": "routes_requests_to"
+    },
+    {
+      "source": "ApiGateway",
+      "target": "RecommendationEngine",
+      "label": "fetches_suggestions_from"
+    },
+    {
+      "source": "ApiGateway",
+      "target": "SessionCache",
+      "label": "checks_rate_limits_in"
+    },
+    {
+      "source": "AuthService",
+      "target": "UserDB",
+      "label": "reads_and_writes"
+    },
+    {
+      "source": "AuthService",
+      "target": "SessionCache",
+      "label": "stores_revoked_tokens_in"
+    },
+    {
+      "source": "AuthService",
+      "target": "SecretManager",
+      "label": "fetches_signing_keys_from"
+    },
+    {
+      "source": "UserService",
+      "target": "UserDB",
+      "label": "reads_and_writes"
+    },
+    {
+      "source": "UserService",
+      "target": "EventBus",
+      "label": "publishes_user_events_to"
+    },
+    {
+      "source": "CatalogService",
+      "target": "CatalogDB",
+      "label": "reads_and_writes"
+    },
+    {
+      "source": "CatalogService",
+      "target": "ProductSearchCluster",
+      "label": "queries_products_from"
+    },
+    {
+      "source": "CatalogService",
+      "target": "ObjectStorage",
+      "label": "generates_media_urls_for"
+    },
+    {
+      "source": "CatalogService",
+      "target": "EventBus",
+      "label": "publishes_catalog_updates_to"
+    },
+    {
+      "source": "SearchIndexer",
+      "target": "EventBus",
+      "label": "consumes_catalog_updates_from"
+    },
+    {
+      "source": "SearchIndexer",
+      "target": "ProductSearchCluster",
+      "label": "indexes_documents_into"
+    },
+    {
+      "source": "InventoryService",
+      "target": "InventoryDB",
+      "label": "locks_stock_in"
+    },
+    {
+      "source": "InventoryService",
+      "target": "EventBus",
+      "label": "publishes_stock_alerts_to"
+    },
+    {
+      "source": "CartService",
+      "target": "SessionCache",
+      "label": "persists_carts_in"
+    },
+    {
+      "source": "CartService",
+      "target": "CatalogService",
+      "label": "fetches_live_prices_from"
+    },
+    {
+      "source": "OrderService",
+      "target": "OrderDB",
+      "label": "reads_and_writes"
+    },
+    {
+      "source": "OrderService",
+      "target": "InventoryService",
+      "label": "reserves_items_via"
+    },
+    {
+      "source": "OrderService",
+      "target": "PaymentService",
+      "label": "initiates_charges_via"
+    },
+    {
+      "source": "OrderService",
+      "target": "CartService",
+      "label": "clears_cart_via"
+    },
+    {
+      "source": "OrderService",
+      "target": "EventBus",
+      "label": "publishes_order_events_to"
+    },
+    {
+      "source": "PaymentService",
+      "target": "FraudEngine",
+      "label": "evaluates_risk_with"
+    },
+    {
+      "source": "PaymentService",
+      "target": "StripeGateway",
+      "label": "processes_cards_through"
+    },
+    {
+      "source": "PaymentService",
+      "target": "BillingLedger",
+      "label": "records_transactions_in"
+    },
+    {
+      "source": "PaymentService",
+      "target": "SecretManager",
+      "label": "retrieves_api_keys_from"
+    },
+    {
+      "source": "FraudEngine",
+      "target": "SessionCache",
+      "label": "reads_velocity_counters_from"
+    },
+    {
+      "source": "FraudEngine",
+      "target": "DataWarehouse",
+      "label": "trains_models_from"
+    },
+    {
+      "source": "BillingLedger",
+      "target": "LedgerDB",
+      "label": "commits_entries_to"
+    },
+    {
+      "source": "BillingLedger",
+      "target": "ObjectStorage",
+      "label": "archives_pdf_invoices_to"
+    },
+    {
+      "source": "NotificationService",
+      "target": "EventBus",
+      "label": "consumes_domain_events_from"
+    },
+    {
+      "source": "NotificationService",
+      "target": "SendGridAPI",
+      "label": "sends_emails_through"
+    },
+    {
+      "source": "ShippingService",
+      "target": "EventBus",
+      "label": "consumes_order_paid_from"
+    },
+    {
+      "source": "ShippingService",
+      "target": "OrderDB",
+      "label": "updates_tracking_in"
+    },
+    {
+      "source": "RecommendationEngine",
+      "target": "DataWarehouse",
+      "label": "reads_historical_interactions_from"
+    },
+    {
+      "source": "RecommendationEngine",
+      "target": "SessionCache",
+      "label": "caches_recommendations_in"
+    },
+    {
+      "source": "AnalyticsPipeline",
+      "target": "EventBus",
+      "label": "streams_all_topics_from"
+    },
+    {
+      "source": "AnalyticsPipeline",
+      "target": "DataWarehouse",
+      "label": "loads_batches_into"
+    },
+    {
+      "source": "ObservabilityStack",
+      "target": "ApiGateway",
+      "label": "scrapes_telemetry_from"
+    }
+  ]
+}
