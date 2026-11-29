@@ -1,5 +1,5 @@
 #!/usr/bin/env dotne
-#:package Microsoft.EntityFrameworkCore.Sqlite@10.0.0
+#:package Microsoft.EntityFrameworkCore.Sqlite@10.0.15
 #:package Microsoft.ML.OnnxRuntime@1.32.0
 #:package Microsoft.ML.Tokenizers@3.0.0
 #:property PublishAot=false
@@ -31,14 +31,18 @@ if (!File.Exists(JsonPath))
 
 if (!File.Exists(ModelPath) || !File.Exists(VocabPath))
 {
-    Console.Error.WriteLine($"Missing ONNX model or vocab. Expected '{ModelPath}' and '{VocabPath}'.");
+    Console.Error.WriteLine(
+        $"Missing ONNX model or vocab. Expected '{ModelPath}' and '{VocabPath}'."
+    );
     return;
 }
 
 // 1. Load and Parse JSON
 var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-var graph = JsonSerializer.Deserialize<GraphData>(await File.ReadAllTextAsync(JsonPath), jsonOptions)
-            ?? new GraphData([], []);
+var graph = JsonSerializer.Deserialize<GraphData>(
+    await File.ReadAllTextAsync(JsonPath),
+    jsonOptions
+) ?? new GraphData([], []);
 
 // 2. Initialize Tokenizer & ONNX Runtime
 using var embedder = new OnnxEmbedder(ModelPath, VocabPath, EmbeddingDim);
@@ -65,11 +69,13 @@ static async Task SyncGraphAsync(GraphDbContext db, GraphData graph, OnnxEmbedde
     // Load tracked entities into memory so EF Core ChangeTracker handles diffs
     var existingNodes = await db.Nodes.ToDictionaryAsync(n => n.Name, StringComparer.Ordinal);
     var incomingNodeNames = new HashSet<string>(StringComparer.Ordinal);
-    int nodesAdded = 0, nodesUpdated = 0;
+    int nodesAdded = 0,
+        nodesUpdated = 0;
 
     foreach (var item in graph.Nodes)
     {
-        if (!incomingNodeNames.Add(item.Name)) continue;
+        if (!incomingNodeNames.Add(item.Name))
+            continue;
 
         string text = string.IsNullOrWhiteSpace(item.Description)
             ? $"{item.Name} ({item.Kind})"
@@ -79,14 +85,16 @@ static async Task SyncGraphAsync(GraphDbContext db, GraphData graph, OnnxEmbedde
 
         if (!existingNodes.TryGetValue(item.Name, out var entity))
         {
-            db.Nodes.Add(new NodeEntity
-            {
-                Name = item.Name,
-                Kind = item.Kind,
-                Description = item.Description,
-                ContentHash = hash,
-                Embedding = embedder.Embed(text)
-            });
+            db.Nodes.Add(
+                new NodeEntity
+                {
+                    Name = item.Name,
+                    Kind = item.Kind,
+                    Description = item.Description,
+                    ContentHash = hash,
+                    Embedding = embedder.Embed(text),
+                }
+            );
             nodesAdded++;
         }
         else if (entity.ContentHash != hash)
@@ -99,32 +107,38 @@ static async Task SyncGraphAsync(GraphDbContext db, GraphData graph, OnnxEmbedde
         }
     }
 
-    var nodesToRemove = existingNodes.Values.Where(n => !incomingNodeNames.Contains(n.Name)).ToList();
+    var nodesToRemove = existingNodes
+        .Values.Where(n => !incomingNodeNames.Contains(n.Name))
+        .ToList();
     db.Nodes.RemoveRange(nodesToRemove);
 
     // Sync Edges
     var existingEdges = await db.Edges.ToDictionaryAsync(e => (e.Source, e.Target, e.Label));
     var incomingEdgeKeys = new HashSet<(string Source, string Target, string Label)>();
-    int edgesAdded = 0, edgesUpdated = 0;
+    int edgesAdded = 0,
+        edgesUpdated = 0;
 
     foreach (var item in graph.Edges)
     {
         var key = (item.Source, item.Target, item.Label);
-        if (!incomingEdgeKeys.Add(key)) continue;
+        if (!incomingEdgeKeys.Add(key))
+            continue;
 
         string text = $"{item.Source} {item.Label} {item.Target}";
         string hash = ComputeSha256(text);
 
         if (!existingEdges.TryGetValue(key, out var entity))
         {
-            db.Edges.Add(new EdgeEntity
-            {
-                Source = item.Source,
-                Target = item.Target,
-                Label = item.Label,
-                ContentHash = hash,
-                Embedding = embedder.Embed(text)
-            });
+            db.Edges.Add(
+                new EdgeEntity
+                {
+                    Source = item.Source,
+                    Target = item.Target,
+                    Label = item.Label,
+                    ContentHash = hash,
+                    Embedding = embedder.Embed(text),
+                }
+            );
             edgesAdded++;
         }
         else if (entity.ContentHash != hash)
@@ -135,8 +149,8 @@ static async Task SyncGraphAsync(GraphDbContext db, GraphData graph, OnnxEmbedde
         }
     }
 
-    var edgesToRemove = existingEdges.Values
-        .Where(e => !incomingEdgeKeys.Contains((e.Source, e.Target, e.Label)))
+    var edgesToRemove = existingEdges
+        .Values.Where(e => !incomingEdgeKeys.Contains((e.Source, e.Target, e.Label)))
         .ToList();
     db.Edges.RemoveRange(edgesToRemove);
 
@@ -144,18 +158,18 @@ static async Task SyncGraphAsync(GraphDbContext db, GraphData graph, OnnxEmbedde
     await db.SaveChangesAsync();
 
     Console.WriteLine(
-        $"Sync complete -> Nodes: +{nodesAdded} / ~{nodesUpdated} / -{nodesToRemove.Count} | " +
-        $"Edges: +{edgesAdded} / ~{edgesUpdated} / -{edgesToRemove.Count}");
+        $"Sync complete -> Nodes: +{nodesAdded} / ~{nodesUpdated} / -{nodesToRemove.Count} | "
+            + $"Edges: +{edgesAdded} / ~{edgesUpdated} / -{edgesToRemove.Count}"
+    );
 }
-
 
 // ============================================================================
 // Search Helpers (EF Core SqlQueryRaw for FTS5 + LINQ Projection for Vectors)
 // ============================================================================
 static async Task SearchFtsAsync(GraphDbContext db, string query, int topK)
 {
-    var results = await db.Database
-        .SqlQueryRaw<FtsSearchResult>(
+    var results = await db
+        .Database.SqlQueryRaw<FtsSearchResult>(
             """
             SELECT entity_type AS EntityType,
                    title AS Title,
@@ -166,31 +180,62 @@ static async Task SearchFtsAsync(GraphDbContext db, string query, int topK)
             ORDER BY Score ASC
             LIMIT {1}
             """,
-            query, topK)
+            query,
+            topK
+        )
         .ToListAsync();
     foreach (var r in results)
     {
         Console.WriteLine($"[{r.EntityType}] {r.Title} ({r.Details}) | BM25: {r.Score:F4}");
     }
 }
-static async Task SearchVectorAsync(GraphDbContext db, OnnxEmbedder embedder, string query, int topK)
+static async Task SearchVectorAsync(
+    GraphDbContext db,
+    OnnxEmbedder embedder,
+    string query,
+    int topK
+)
 {
     float[] queryVec = embedder.Embed(query);
-    var nodes = await db.Nodes.AsNoTracking()
-    .Select(n => new { n.Name, n.Kind, n.Description, n.Embedding })
-    .ToListAsync();
-    var edges = await db.Edges.AsNoTracking()
-    .Select(e => new { e.Source, e.Target, e.Label, e.Embedding })
-    .ToListAsync();
+    var nodes = await db
+        .Nodes.AsNoTracking()
+        .Select(n => new
+        {
+            n.Name,
+            n.Kind,
+            n.Description,
+            n.Embedding,
+        })
+        .ToListAsync();
+    var edges = await db
+        .Edges.AsNoTracking()
+        .Select(e => new
+        {
+            e.Source,
+            e.Target,
+            e.Label,
+            e.Embedding,
+        })
+        .ToListAsync();
     var ranked = nodes
-        .Select(n => (
-            Type: "node",
-            Label: string.IsNullOrWhiteSpace(n.Description)
-                ? $"{n.Name} ({n.Kind})"
-                : $"{n.Name} ({n.Kind}) - {n.Description}",
-            Similarity: CosineSimilarity(queryVec, n.Embedding)
-        ))
-        .Concat(edges.Select(e => (Type: "edge", Label: $"{e.Source} --[{e.Label}]--> {e.Target}", Similarity: CosineSimilarity(queryVec, e.Embedding))))
+        .Select(n =>
+            (
+                Type: "node",
+                Label: string.IsNullOrWhiteSpace(n.Description)
+                    ? $"{n.Name} ({n.Kind})"
+                    : $"{n.Name} ({n.Kind}) - {n.Description}",
+                Similarity: CosineSimilarity(queryVec, n.Embedding)
+            )
+        )
+        .Concat(
+            edges.Select(e =>
+                (
+                    Type: "edge",
+                    Label: $"{e.Source} --[{e.Label}]--> {e.Target}",
+                    Similarity: CosineSimilarity(queryVec, e.Embedding)
+                )
+            )
+        )
         .OrderByDescending(x => x.Similarity)
         .Take(topK);
     foreach (var item in ranked)
@@ -198,6 +243,7 @@ static async Task SearchVectorAsync(GraphDbContext db, OnnxEmbedder embedder, st
         Console.WriteLine($"[{item.Type}] {item.Label} | Cosine: {item.Similarity:F4}");
     }
 }
+
 // ============================================================================
 // Vector Math & Hashing
 // ============================================================================
@@ -210,8 +256,9 @@ static float CosineSimilarity(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     }
     return dot;
 }
-static string ComputeSha256(string input)
-=> Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+static string ComputeSha256(string input) =>
+    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+
 // ============================================================================
 // ONNX Runtime + Microsoft.ML.Tokenizers Embedder (384-dim)
 // ============================================================================
@@ -221,6 +268,7 @@ sealed class OnnxEmbedder : IDisposable
     private readonly BertTokenizer _tokenizer;
     private readonly int _dim;
     private readonly int _maxSeqLen;
+
     public OnnxEmbedder(string modelPath, string vocabPath, int dim = 384, int maxSeqLen = 256)
     {
         _dim = dim;
@@ -228,9 +276,14 @@ sealed class OnnxEmbedder : IDisposable
         _session = new InferenceSession(modelPath);
         _tokenizer = BertTokenizer.Create(vocabPath);
     }
+
     public float[] Embed(string text)
     {
-        IReadOnlyList<int> tokenIds = _tokenizer.EncodeToIds(text, addSpecialTokens: true, considerNormalization: true);
+        IReadOnlyList<int> tokenIds = _tokenizer.EncodeToIds(
+            text,
+            addSpecialTokens: true,
+            considerNormalization: true
+        );
         int seqLen = Math.Min(tokenIds.Count, _maxSeqLen);
         var inputIds = new DenseTensor<long>(new[] { 1, seqLen });
         var attentionMask = new DenseTensor<long>(new[] { 1, seqLen });
@@ -242,21 +295,24 @@ sealed class OnnxEmbedder : IDisposable
             tokenTypeIds[0, i] = 0L;
         }
         var inputs = new List<NamedOnnxValue>
-{
-NamedOnnxValue.CreateFromTensor("input_ids", inputIds),
-NamedOnnxValue.CreateFromTensor("attention_mask", attentionMask)
-};
+        {
+            NamedOnnxValue.CreateFromTensor("input_ids", inputIds),
+            NamedOnnxValue.CreateFromTensor("attention_mask", attentionMask),
+        };
         if (_session.InputMetadata.ContainsKey("token_type_ids"))
         {
             inputs.Add(NamedOnnxValue.CreateFromTensor("token_type_ids", tokenTypeIds));
         }
-        using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results = _session.Run(inputs);
+        using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results = _session.Run(
+            inputs
+        );
         var lastHiddenState = results.First().AsTensor<float>();
         var pooled = new float[_dim];
         float maskSum = 0f;
         for (int t = 0; t < seqLen; t++)
         {
-            if (attentionMask[0, t] == 0) continue;
+            if (attentionMask[0, t] == 0)
+                continue;
             maskSum += 1f;
             for (int d = 0; d < _dim; d++)
             {
@@ -279,26 +335,29 @@ NamedOnnxValue.CreateFromTensor("attention_mask", attentionMask)
         }
         return pooled;
     }
+
     public void Dispose() => _session.Dispose();
 }
+
 // ============================================================================
 // JSON Data Models
 // ============================================================================
 record GraphData(
-[property: JsonPropertyName("nodes")] List<NodeItem> Nodes,
-[property: JsonPropertyName("edges")] List<EdgeItem> Edges
-);
-record NodeItem(
-[property: JsonPropertyName("name")] string Name,
-[property: JsonPropertyName("kind")] string Kind,
-[property: JsonPropertyName("description")] string Description
-);
-record EdgeItem(
-[property: JsonPropertyName("source")] string Source,
-[property: JsonPropertyName("target")] string Target,
-[property: JsonPropertyName("label")] string Label
+    [property: JsonPropertyName("nodes")] List<NodeItem> Nodes,
+    [property: JsonPropertyName("edges")] List<EdgeItem> Edges
 );
 
+record NodeItem(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("description")] string Description
+);
+
+record EdgeItem(
+    [property: JsonPropertyName("source")] string Source,
+    [property: JsonPropertyName("target")] string Target,
+    [property: JsonPropertyName("label")] string Label
+);
 
 // ============================================================================
 // EF Core 10 DbContext & Entities
@@ -308,8 +367,8 @@ class GraphDbContext(string dbPath) : DbContext
     public DbSet<NodeEntity> Nodes => Set<NodeEntity>();
     public DbSet<EdgeEntity> Edges => Set<EdgeEntity>();
 
-    protected override void OnConfiguring(DbContextOptionsBuilder options)
-        => options.UseSqlite($"Data Source={dbPath}");
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.UseSqlite($"Data Source={dbPath}");
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -329,16 +388,21 @@ class GraphDbContext(string dbPath) : DbContext
         {
             entity.ToTable("nodes");
             entity.HasIndex(n => n.Name).IsUnique();
-            entity.Property(n => n.Embedding)
-                  .HasConversion(vectorConverter, vectorComparer);
+            entity.Property(n => n.Embedding).HasConversion(vectorConverter, vectorComparer);
         });
 
         modelBuilder.Entity<EdgeEntity>(entity =>
         {
             entity.ToTable("edges");
-            entity.HasIndex(e => new { e.Source, e.Target, e.Label }).IsUnique();
-            entity.Property(e => e.Embedding)
-                  .HasConversion(vectorConverter, vectorComparer);
+            entity
+                .HasIndex(e => new
+                {
+                    e.Source,
+                    e.Target,
+                    e.Label,
+                })
+                .IsUnique();
+            entity.Property(e => e.Embedding).HasConversion(vectorConverter, vectorComparer);
         });
     }
 
@@ -348,7 +412,8 @@ class GraphDbContext(string dbPath) : DbContext
         await Database.EnsureCreatedAsync();
 
         // Enable WAL and create FTS5 virtual table + triggers (idempotent)
-        await Database.ExecuteSqlRawAsync("""
+        await Database.ExecuteSqlRawAsync(
+            """
             PRAGMA journal_mode = WAL;
 
             CREATE VIRTUAL TABLE IF NOT EXISTS graph_fts USING fts5(
@@ -393,7 +458,8 @@ class GraphDbContext(string dbPath) : DbContext
                 DELETE FROM graph_fts
                 WHERE entity_type = 'edge' AND entity_id = old.Id;
             END;
-            """);
+            """
+        );
     }
 }
 
