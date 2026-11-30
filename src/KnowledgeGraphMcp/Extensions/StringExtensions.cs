@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 
-internal static class StringExtensions
+namespace KnowledgeGraphMcp.Extensions;
+
+public static class StringExtensions
 {
     extension(string input)
     {

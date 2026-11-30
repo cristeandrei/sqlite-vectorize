@@ -1,23 +1,22 @@
 using KnowledgeGraphMcp.Database.Entities;
 using KnowledgeGraphMcp.Embedders;
+using KnowledgeGraphMcp.Extensions;
 using KnowledgeGraphMcp.Graph;
-using Microsoft.EntityFrameworkCore;
 
 namespace KnowledgeGraphMcp.Database;
 
-internal static class DatabaseSyncEngine
+public static class DatabaseSyncEngine
 {
     public static async Task SyncGraphAsync(
-        this GraphDbContext db,
+        this GraphDatabase db,
         GraphData graph,
         OnnxEmbedder embedder
     )
     {
         // Load tracked entities into memory so EF Core ChangeTracker handles diffs
-        var existingNodes = await db.Nodes.ToDictionaryAsync(n => n.Name, StringComparer.Ordinal);
+        var existingNodes = await db.GetAllNodesAsync().ToDictionaryAsync(e => e.Name, e => e);
         var incomingNodeNames = new HashSet<string>(StringComparer.Ordinal);
-        int nodesAdded = 0,
-            nodesUpdated = 0;
+        var nodesToUpsert = new List<Node>();
 
         foreach (var item in graph.Nodes)
         {
@@ -32,8 +31,8 @@ internal static class DatabaseSyncEngine
 
             if (!existingNodes.TryGetValue(item.Name, out var entity))
             {
-                db.Nodes.Add(
-                    new NodeEntity
+                nodesToUpsert.Add(
+                    new Node
                     {
                         Name = item.Name,
                         Kind = item.Kind,
@@ -42,7 +41,6 @@ internal static class DatabaseSyncEngine
                         Embedding = embedder.Embed(text),
                     }
                 );
-                nodesAdded++;
             }
             else if (entity.ContentHash != hash)
             {
@@ -50,20 +48,19 @@ internal static class DatabaseSyncEngine
                 entity.Description = item.Description;
                 entity.ContentHash = hash;
                 entity.Embedding = embedder.Embed(text);
-                nodesUpdated++;
+                nodesToUpsert.Add(entity);
             }
         }
 
         var nodesToRemove = existingNodes
             .Values.Where(n => !incomingNodeNames.Contains(n.Name))
             .ToList();
-        db.Nodes.RemoveRange(nodesToRemove);
 
         // Sync Edges
-        var existingEdges = await db.Edges.ToDictionaryAsync(e => (e.Source, e.Target, e.Label));
+        var existingEdges = await db.GetAllEdgesAsync()
+            .ToDictionaryAsync(e => (e.From, e.To, e.Label));
         var incomingEdgeKeys = new HashSet<(string Source, string Target, string Label)>();
-        int edgesAdded = 0,
-            edgesUpdated = 0;
+        var edgesToUpsert = new List<Edge>();
 
         foreach (var item in graph.Edges)
         {
@@ -76,37 +73,32 @@ internal static class DatabaseSyncEngine
 
             if (!existingEdges.TryGetValue(key, out var entity))
             {
-                db.Edges.Add(
-                    new EdgeEntity
+                edgesToUpsert.Add(
+                    new Edge
                     {
-                        Source = item.Source,
-                        Target = item.Target,
+                        From = item.Source,
+                        To = item.Target,
                         Label = item.Label,
                         ContentHash = hash,
                         Embedding = embedder.Embed(text),
                     }
                 );
-                edgesAdded++;
             }
             else if (entity.ContentHash != hash)
             {
                 entity.ContentHash = hash;
                 entity.Embedding = embedder.Embed(text);
-                edgesUpdated++;
+                edgesToUpsert.Add(entity);
             }
         }
 
         var edgesToRemove = existingEdges
-            .Values.Where(e => !incomingEdgeKeys.Contains((e.Source, e.Target, e.Label)))
+            .Values.Where(e => !incomingEdgeKeys.Contains((e.From, e.To, e.Label)))
             .ToList();
-        db.Edges.RemoveRange(edgesToRemove);
 
-        // Single atomic transaction committing all inserts, updates, and deletes
-        await db.SaveChangesAsync();
-
-        Console.WriteLine(
-            $"Sync complete -> Nodes: +{nodesAdded} / ~{nodesUpdated} / -{nodesToRemove.Count} | "
-                + $"Edges: +{edgesAdded} / ~{edgesUpdated} / -{edgesToRemove.Count}"
-        );
+        await db.RemoveNodesAsync(nodesToRemove);
+        await db.RemoveEdgesAsync(edgesToRemove);
+        await db.UpsertNodesAsync(nodesToUpsert);
+        await db.UpsertEdgesAsync(edgesToUpsert);
     }
 }

@@ -1,8 +1,8 @@
 using System.Text.Json.Serialization;
 
-namespace KnowledgeGraphMcp.Database.Entities;
+namespace KnowledgeGraphMcp.Graph;
 
-internal record NodeItem(
+public record NodeItem(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("description")] string Description

@@ -7,7 +7,7 @@ namespace KnowledgeGraphMcp.Embedders;
 // ============================================================================
 // ONNX Runtime + Microsoft.ML.Tokenizers Embedder (384-dim)
 // ============================================================================
-internal sealed class OnnxEmbedder : IDisposable
+public class OnnxEmbedder : IDisposable
 {
     private readonly InferenceSession _session;
     private readonly BertTokenizer _tokenizer;

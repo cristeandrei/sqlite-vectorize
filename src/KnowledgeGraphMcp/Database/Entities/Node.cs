@@ -1,6 +1,6 @@
 namespace KnowledgeGraphMcp.Database.Entities;
 
-internal class NodeEntity
+public class Node
 {
     public int Id { get; set; }
     public required string Name { get; set; }

@@ -7,7 +7,6 @@ using KnowledgeGraphMcp.Graph;
 
 // --- Configuration ---
 const string JsonPath = "graph.json";
-const string DbPath = "graph_vectors_ef.db";
 const string ModelPath = "models/model.onnx";
 const string VocabPath = "models/vocab.txt";
 const int EmbeddingDim = 384;
@@ -36,7 +35,8 @@ var graph = JsonSerializer.Deserialize<GraphData>(
 using var embedder = new OnnxEmbedder(ModelPath, VocabPath, EmbeddingDim);
 
 // 3. Initialize EF Core DbContext & Ensure Schema + FTS5 Exist
-await using var db = new GraphDbContext(DbPath);
+var db = new GraphDatabase();
+
 await db.InitializeDatabaseAsync();
 
 // 4. Sync Nodes & Edges via EF Core Change Tracking
@@ -44,11 +44,18 @@ await db.SyncGraphAsync(graph, embedder);
 
 // 5. Demo Searches
 Console.WriteLine("\n--- Test FTS5 BM25 Search ('database') ---");
-await db.SearchFtsAsync("database", topK: 3);
-
+var ftsresults = await db.SearchFtsAsync("database", topK: 3);
+foreach (var r in ftsresults)
+{
+    Console.WriteLine($"[{r.EntityType}] {r.Title} ({r.Details}) | BM25: {r.Score:F4}");
+}
 Console.WriteLine("\n--- Test Vector Cosine Search ('goods processing and delivery') ---");
-await db.SearchVectorAsync(embedder, "goods processing and delivery", topK: 5);
+var vectorResults = await db.SearchVectorAsync(embedder, "goods processing and delivery", topK: 5);
+foreach (var r in vectorResults)
+{
+    Console.WriteLine($"[{r.Type}] {r.Label} | Similarity: {r.Similarity:F4}");
+}
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(GraphData))]
-internal partial class AppJsonContext : JsonSerializerContext { }
+public partial class AppJsonContext : JsonSerializerContext { }

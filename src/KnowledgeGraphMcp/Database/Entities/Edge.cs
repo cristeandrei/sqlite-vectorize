@@ -1,10 +1,10 @@
 namespace KnowledgeGraphMcp.Database.Entities;
 
-internal class EdgeEntity
+public class Edge
 {
     public int Id { get; set; }
-    public required string Source { get; set; }
-    public required string Target { get; set; }
+    public required string From { get; set; }
+    public required string To { get; set; }
     public required string Label { get; set; }
     public required string ContentHash { get; set; }
     public required float[] Embedding { get; set; }
