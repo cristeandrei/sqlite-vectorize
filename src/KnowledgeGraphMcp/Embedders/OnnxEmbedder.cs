@@ -30,9 +30,9 @@ public class OnnxEmbedder : IDisposable
             considerNormalization: true
         );
         int seqLen = Math.Min(tokenIds.Count, _maxSeqLen);
-        var inputIds = new DenseTensor<long>(new[] { 1, seqLen });
-        var attentionMask = new DenseTensor<long>(new[] { 1, seqLen });
-        var tokenTypeIds = new DenseTensor<long>(new[] { 1, seqLen });
+        var inputIds = new DenseTensor<long>([1, seqLen]);
+        var attentionMask = new DenseTensor<long>([1, seqLen]);
+        var tokenTypeIds = new DenseTensor<long>([1, seqLen]);
         for (int i = 0; i < seqLen; i++)
         {
             inputIds[0, i] = tokenIds[i];
@@ -48,9 +48,7 @@ public class OnnxEmbedder : IDisposable
         {
             inputs.Add(NamedOnnxValue.CreateFromTensor("token_type_ids", tokenTypeIds));
         }
-        using IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results = _session.Run(
-            inputs
-        );
+        using var results = _session.Run(inputs);
         var lastHiddenState = results.First().AsTensor<float>();
         var pooled = new float[_dim];
         float maskSum = 0f;
