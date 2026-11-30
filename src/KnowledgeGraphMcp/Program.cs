@@ -1,9 +1,3 @@
-#!/usr/bin/env dotnet
-#:package Microsoft.EntityFrameworkCore.Sqlite@10.0.15
-#:package Microsoft.ML.OnnxRuntime@1.32.0
-#:package Microsoft.ML.Tokenizers@3.0.0
-#:include */**/*.cs
-
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KnowledgeGraphMcp.Database;
