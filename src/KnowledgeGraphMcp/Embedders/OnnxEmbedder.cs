@@ -6,26 +6,91 @@ using Microsoft.ML.Tokenizers;
 
 namespace KnowledgeGraphMcp.Embedders;
 
-public enum PoolingMode
-{
-    Mean,
-    Cls,
-}
-
-public sealed class OnnxEmbedderOptions
-{
-    public required string ModelPath { get; init; }
-    public required Tokenizer Tokenizer { get; init; }
-    public int Dimensions { get; init; } = 768;
-    public int MaxSequenceLength { get; init; } = 512;
-    public int MaxBatchSize { get; init; } = 32;
-    public PoolingMode Pooling { get; init; } = PoolingMode.Mean;
-
-    // Defaults to physical core count for optimal CPU throughput
-    public int IntraOpNumThreads { get; init; } = Math.Max(1, Environment.ProcessorCount / 2);
-    public Func<string, EmbeddingGenerationOptions?, string>? TextFormatter { get; init; }
-}
-
+/// <summary>
+/// Generates dense vector embeddings locally on CPU using ONNX Runtime and <see cref="Microsoft.ML.Tokenizers"/>.
+/// Implements <see cref="IEmbeddingGenerator{TInput, TEmbedding}"/> for seamless integration with Microsoft.Extensions.AI.
+/// </summary>
+/// <remarks>
+/// <para><b>How It Works:</b></para>
+/// <list type="number">
+///   <item>
+///     <term>Text Formatting &amp; Tokenization:</term>
+///     <description>
+///       Applies any model-specific prefixing via <see cref="OnnxEmbedderOptions.TextFormatter"/> (e.g., <c>"search_document: "</c> for Nomic)
+///       and converts text into token IDs using the configured <see cref="Tokenizer"/>.
+///     </description>
+///   </item>
+///   <item>
+///     <term>Length Bucketing (Batch Optimization):</term>
+///     <description>
+///       When embedding batches, inputs are sorted by token count before chunking into <see cref="OnnxEmbedderOptions.MaxBatchSize"/>.
+///       Because ONNX requires rectangular <c>[BatchSize, MaxSeqLen]</c> tensors, grouping similarly sized texts prevents short texts
+///       from being padded out to match a single long outlier, significantly reducing wasted CPU compute. Results are restored to their original input order.
+///     </description>
+///   </item>
+///   <item>
+///     <term>Pooling &amp; Matryoshka Slicing:</term>
+///     <description>
+///       Raw transformer models output a 3D token matrix (<c>[Batch, SeqLen, HiddenDim]</c>). This class collapses token vectors into a single
+///       sentence vector via <see cref="PoolingMode.Mean"/> (averaging non-padded tokens) or <see cref="PoolingMode.Cls"/> (taking index 0),
+///       and slices to the requested target dimension if Matryoshka truncation is used.
+///     </description>
+///   </item>
+///   <item>
+///     <term>L2 Normalization:</term>
+///     <description>
+///       All output vectors are scaled to unit length (L2 norm = 1.0) using SIMD-accelerated <see cref="System.Numerics.Tensors.TensorPrimitives"/>.
+///       This guarantees that <c>TensorPrimitives.Dot(a, b)</c> computes exact cosine similarity during SQLite retrieval without needing to divide by vector norms.
+///     </description>
+///   </item>
+/// </list>
+///
+/// <para><b>Things to Watch Out For When Switching Models:</b></para>
+/// <list type="bullet">
+///   <item>
+///     <term>Pooling Strategy Mismatch:</term>
+///     <description>
+///       Always verify whether a model expects <see cref="PoolingMode.Mean"/> (Nomic, MiniLM, GTE) or <see cref="PoolingMode.Cls"/> (BGE, E5).
+///       Using the wrong pooling mode will silently degrade search accuracy.
+///     </description>
+///   </item>
+///   <item>
+///     <term>Mandatory Task Prefixes:</term>
+///     <description>
+///       Models like <c>nomic-embed-text-v1.5</c> and <c>E5</c> were trained with asymmetric prefixes (e.g., <c>"search_query: "</c> vs. <c>"search_document: "</c>).
+///       Omitting them or swapping them between indexing and querying will hurt retrieval quality.
+///     </description>
+///   </item>
+///   <item>
+///     <term>Matryoshka Dimension Truncation:</term>
+///     <description>
+///       Only truncate dimensions via <see cref="EmbeddingGenerationOptions.Dimensions"/> (e.g., 768 down to 256) if the model explicitly supports
+///       Matryoshka Representation Learning (such as Nomic v1.5). Truncating standard models (like MiniLM) will corrupt the embeddings.
+///     </description>
+///   </item>
+///   <item>
+///     <term>Index Compatibility:</term>
+///     <description>
+///       Embeddings from different models (or different dimension sizes) live in completely different vector spaces.
+///       If you change models or dimensions, you must re-embed all existing nodes stored in SQLite.
+///     </description>
+///   </item>
+///   <item>
+///     <term>CPU Thread Contention:</term>
+///     <description>
+///       Keep <see cref="OnnxEmbedderOptions.IntraOpNumThreads"/> aligned with physical CPU cores (default: <c>Environment.ProcessorCount / 2</c>).
+///       Oversubscribing hyperthreads or efficiency cores causes thread-sync overhead in ONNX Runtime and slows down inference.
+///     </description>
+///   </item>
+///   <item>
+///     <term>Output Tensor Name:</term>
+///     <description>
+///       This implementation expects the ONNX graph to expose an output named <c>"last_hidden_state"</c>. Some pre-pooled ONNX exports
+///       output <c>"sentence_embedding"</c> directly instead, which would bypass the need for pooling.
+///     </description>
+///   </item>
+/// </list>
+/// </remarks>
 public sealed class OnnxEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {
     private readonly InferenceSession _session;

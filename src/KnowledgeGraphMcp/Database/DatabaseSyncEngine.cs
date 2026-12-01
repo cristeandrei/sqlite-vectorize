@@ -2,11 +2,17 @@ using KnowledgeGraphMcp.Database.Entities;
 using KnowledgeGraphMcp.Embedders;
 using KnowledgeGraphMcp.Extensions;
 using KnowledgeGraphMcp.Graph;
+using Microsoft.Extensions.AI;
 
 namespace KnowledgeGraphMcp.Database;
 
 public static class DatabaseSyncEngine
 {
+    private static readonly EmbeddingGenerationOptions DocumentOptions = new()
+    {
+        AdditionalProperties = new() { ["task"] = "search_document" },
+    };
+
     public static async Task SyncGraphAsync(
         this GraphDatabase db,
         GraphData graph,
@@ -16,8 +22,12 @@ public static class DatabaseSyncEngine
         // Load tracked entities into memory so EF Core ChangeTracker handles diffs
         var existingNodes = await db.GetAllNodesAsync().ToDictionaryAsync(e => e.Name, e => e);
         var incomingNodeNames = new HashSet<string>(StringComparer.Ordinal);
-        var nodesToUpsert = new List<Node>();
 
+        var nodesToUpsert = new List<Node>();
+        var textsToEmbed = new List<string>();
+        var assignCallbacks = new List<Action<float[]>>();
+
+        // 1. Diff Nodes (collect dirty texts without running inference yet)
         foreach (var item in graph.Nodes)
         {
             if (!incomingNodeNames.Add(item.Name))
@@ -31,24 +41,27 @@ public static class DatabaseSyncEngine
 
             if (!existingNodes.TryGetValue(item.Name, out var entity))
             {
-                nodesToUpsert.Add(
-                    new Node
-                    {
-                        Name = item.Name,
-                        Kind = item.Kind,
-                        Description = item.Description,
-                        ContentHash = hash,
-                        Embedding = embedder.Embed(text),
-                    }
-                );
+                var newNode = new Node
+                {
+                    Name = item.Name,
+                    Kind = item.Kind,
+                    Description = item.Description,
+                    ContentHash = hash,
+                    Embedding = [],
+                };
+                nodesToUpsert.Add(newNode);
+                textsToEmbed.Add(text);
+                assignCallbacks.Add(vec => newNode.Embedding = vec);
             }
             else if (entity.ContentHash != hash)
             {
                 entity.Kind = item.Kind;
                 entity.Description = item.Description;
                 entity.ContentHash = hash;
-                entity.Embedding = embedder.Embed(text);
+
                 nodesToUpsert.Add(entity);
+                textsToEmbed.Add(text);
+                assignCallbacks.Add(vec => entity.Embedding = vec);
             }
         }
 
@@ -56,7 +69,7 @@ public static class DatabaseSyncEngine
             .Values.Where(n => !incomingNodeNames.Contains(n.Name))
             .ToList();
 
-        // Sync Edges
+        // 2. Diff Edges (append to the same embedding queue)
         var existingEdges = await db.GetAllEdges().ToDictionaryAsync(e => (e.From, e.To, e.Label));
         var incomingEdgeKeys = new HashSet<(string Source, string Target, string Label)>();
         var edgesToUpsert = new List<Edge>();
@@ -72,22 +85,25 @@ public static class DatabaseSyncEngine
 
             if (!existingEdges.TryGetValue(key, out var entity))
             {
-                edgesToUpsert.Add(
-                    new Edge
-                    {
-                        From = item.Source,
-                        To = item.Target,
-                        Label = item.Label,
-                        ContentHash = hash,
-                        Embedding = embedder.Embed(text),
-                    }
-                );
+                var newEdge = new Edge
+                {
+                    From = item.Source,
+                    To = item.Target,
+                    Label = item.Label,
+                    ContentHash = hash,
+                    Embedding = [],
+                };
+                edgesToUpsert.Add(newEdge);
+                textsToEmbed.Add(text);
+                assignCallbacks.Add(vec => newEdge.Embedding = vec);
             }
             else if (entity.ContentHash != hash)
             {
                 entity.ContentHash = hash;
-                entity.Embedding = embedder.Embed(text);
+
                 edgesToUpsert.Add(entity);
+                textsToEmbed.Add(text);
+                assignCallbacks.Add(vec => entity.Embedding = vec);
             }
         }
 
@@ -95,6 +111,17 @@ public static class DatabaseSyncEngine
             .Values.Where(e => !incomingEdgeKeys.Contains((e.From, e.To, e.Label)))
             .ToList();
 
+        // 3. Run ONE length-bucketed batch across all changed nodes + edges
+        if (textsToEmbed.Count > 0)
+        {
+            float[][] embeddings = embedder.EmbedBatch(textsToEmbed, DocumentOptions);
+            for (int i = 0; i < embeddings.Length; i++)
+            {
+                assignCallbacks[i](embeddings[i]);
+            }
+        }
+
+        // 4. Persist changes to SQLite
         await db.RemoveNodes(nodesToRemove);
         await db.RemoveEdges(edgesToRemove);
         await db.UpsertNodes(nodesToUpsert);
