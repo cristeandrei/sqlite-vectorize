@@ -4,6 +4,7 @@ using KnowledgeGraphMcp.Database;
 using KnowledgeGraphMcp.Embedders;
 using KnowledgeGraphMcp.Graph;
 using KnowledgeGraphMcp.Options;
+using KnowledgeGraphMcp.Search;
 using KnowledgeGraphMcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -25,6 +26,7 @@ var embedder = await AllMiniLmL6V2Embedder.CreateAsync();
 
 builder.Services.AddSingleton<ITextEmbedder>(embedder);
 builder.Services.AddSingleton<GraphDatabase>();
+builder.Services.AddSingleton<VectorSearchService>();
 
 builder
     .Services.AddMcpServer()
