@@ -1,67 +1,42 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KnowledgeGraphMcp.Database;
-using KnowledgeGraphMcp.Database.Extensions;
 using KnowledgeGraphMcp.Embedders;
 using KnowledgeGraphMcp.Graph;
+using KnowledgeGraphMcp.Options;
+using KnowledgeGraphMcp.Tools;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 
-// --- Configuration ---
-string baseDir = AppContext.BaseDirectory;
-string JsonPath = Path.Combine(baseDir, "graph.json");
+var builder = Host.CreateApplicationBuilder(args);
 
-if (!File.Exists(JsonPath))
-{
-    Console.Error.WriteLine($"Missing input file: {JsonPath}");
-    return;
-}
+var mcpJsonOptions = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
+mcpJsonOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default);
 
-// 1. Load and Parse JSON
-var graph = JsonSerializer.Deserialize<GraphData>(
-    await File.ReadAllTextAsync(JsonPath),
-    AppJsonContext.Default.GraphData
-) ?? new GraphData([], []);
+builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 
-// 2. Initialize Tokenizer & ONNX Runtime
-var nomicOptions = new OnnxEmbedderOptions
-{
-    ModelPath = EmbeddersResources.GetModelPath(),
-    Tokenizer = EmbeddersResources.GetBertTokenizer(),
-    Dimensions = 768,
-    MaxSequenceLength = 2048,
-    TextFormatter = (text, opts) =>
-    {
-        var task =
-            opts?.AdditionalProperties?.TryGetValue("task", out var t) == true
-                ? t?.ToString()
-                : "search_document";
-        return $"{task}: {text}";
-    },
-};
+builder.Services.Configure<DatabaseOptions>(
+    builder.Configuration.GetSection(nameof(DatabaseOptions))
+);
 
-using var embedder = new OnnxEmbeddingGenerator(nomicOptions);
+var embedder = await AllMiniLmL6V2Embedder.CreateAsync();
 
-// 3. Initialize EF Core DbContext & Ensure Schema + FTS5 Exist
-var db = new GraphDatabase();
+builder.Services.AddSingleton<ITextEmbedder>(embedder);
+builder.Services.AddSingleton<GraphDatabase>();
 
-await db.InitializeDatabase();
+builder
+    .Services.AddMcpServer()
+    .WithStdioServerTransport()
+    .WithTools<KnowledgeGraphTools>(serializerOptions: mcpJsonOptions);
 
-// 4. Sync Nodes & Edges via EF Core Change Tracking
-await db.SyncGraphAsync(graph, embedder);
+var host = builder.Build();
 
-// 5. Demo Searches
-Console.WriteLine("\n--- Test FTS5 BM25 Search ('database') ---");
-var ftsresults = await db.SearchFts("database", topK: 3);
-foreach (var r in ftsresults)
-{
-    Console.WriteLine($"[{r.EntityType}] {r.Title} ({r.Details}) | BM25: {r.Score:F4}");
-}
-Console.WriteLine("\n--- Test Vector Cosine Search ('goods processing and delivery') ---");
-var vectorResults = await db.SearchVectorAsync(embedder, "goods processing and delivery", topK: 5);
-foreach (var r in vectorResults)
-{
-    Console.WriteLine($"[{r.Type}] {r.Label} | Similarity: {r.Similarity:F4}");
-}
+await host.RunAsync();
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(GraphData))]
+[JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(string))]
 public partial class AppJsonContext : JsonSerializerContext { }

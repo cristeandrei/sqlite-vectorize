@@ -212,3 +212,5 @@ FakesAssemblies/
 *.onnx
 vocab.txt
 graph_vectors.db
+graph_vectors.db-shm
+graph_vectors.db-wal

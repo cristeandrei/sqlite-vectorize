@@ -1,28 +1,26 @@
 using System.Numerics.Tensors;
+using KnowledgeGraphMcp.Database;
 using KnowledgeGraphMcp.Embedders;
+using KnowledgeGraphMcp.Search.Results;
 
-namespace KnowledgeGraphMcp.Database.Extensions;
+namespace KnowledgeGraphMcp.Search;
 
-public static partial class GraphDatabaseExtensions
+public partial class VectorSearchService(GraphDatabase graphDatabase, ITextEmbedder textEmbedder)
 {
-    public static async Task<List<VectorSearchResult>> SearchVectorAsync(
-        this GraphDatabase db,
-        OnnxEmbeddingGenerator embedder,
+    public async Task<List<VectorSearchResult>> SearchVector(
         string query,
         int topK = 10,
         CancellationToken ct = default
     )
     {
-        float[] queryVec = embedder.Embed(query);
+        float[] queryVec = textEmbedder.EmbedQuestion(query);
         if (queryVec.Length == 0 || topK <= 0)
             return [];
 
-        // Fetch nodes and edges concurrently
-        var nodesTask = db.GetAllNodesAsync(ct).ToListAsync().AsTask();
-        var edgesTask = db.GetAllEdges(ct).ToListAsync().AsTask();
+        var nodesTask = graphDatabase.GetAllNodesAsync(ct).ToListAsync(ct).AsTask();
+        var edgesTask = graphDatabase.GetAllEdges(ct).ToListAsync(ct).AsTask();
         await Task.WhenAll(nodesTask, edgesTask);
 
-        // Min-heap of size topK to avoid sorting all items or allocating strings for low-scoring matches
         var heap = new PriorityQueue<VectorSearchResult, float>(topK + 1);
 
         void TryEnqueue(string type, Func<string> labelFactory, float[]? embedding)
@@ -32,7 +30,6 @@ public static partial class GraphDatabaseExtensions
 
             float sim = TensorPrimitives.Dot(queryVec, embedding);
 
-            // Only allocate the label string if this item beats the lowest score currently in topK
             if (heap.Count < topK)
             {
                 heap.Enqueue(new VectorSearchResult(type, labelFactory(), sim), sim);
@@ -60,7 +57,6 @@ public static partial class GraphDatabaseExtensions
             TryEnqueue("edge", () => $"{e.From} --[{e.Label}]--> {e.To}", e.Embedding);
         }
 
-        // Drain min-heap and reverse so highest similarity is first
         var results = new List<VectorSearchResult>(heap.Count);
         while (heap.Count > 0)
         {

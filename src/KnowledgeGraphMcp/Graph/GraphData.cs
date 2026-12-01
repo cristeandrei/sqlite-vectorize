@@ -3,9 +3,6 @@ using KnowledgeGraphMcp.Database.Entities;
 
 namespace KnowledgeGraphMcp.Graph;
 
-// ============================================================================
-// JSON Data Models
-// ============================================================================
 public record GraphData(
     [property: JsonPropertyName("nodes")] List<NodeItem> Nodes,
     [property: JsonPropertyName("edges")] List<EdgeItem> Edges

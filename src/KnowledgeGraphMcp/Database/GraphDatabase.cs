@@ -33,7 +33,6 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         await using var conn = await OpenConnection(ct);
         await using var cmd = conn.CreateCommand();
 
-        // Note: "From" and "To" are quoted because FROM and TO are reserved keywords in SQLite.
         cmd.CommandText = """
             PRAGMA journal_mode = WAL;
 
@@ -105,10 +104,6 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    // =========================================================================
-    // NODES OPERATIONS
-    // =========================================================================
-
     public async IAsyncEnumerable<Node> GetAllNodesAsync(
         [EnumeratorCancellation] CancellationToken ct = default
     )
@@ -140,7 +135,6 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var cmd = conn.CreateCommand();
 
-        // Using ON CONFLICT triggers the SQLite UPDATE trigger properly so FTS5 stays in sync
         cmd.CommandText = """
             INSERT INTO nodes (Name, Kind, Description, ContentHash, Embedding)
              VALUES ($name, $kind, $desc, $hash, $emb)
@@ -189,9 +183,6 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         await tx.CommitAsync(ct);
     }
 
-    // =========================================================================
-    // EDGES OPERATIONS
-    // =========================================================================
     public async IAsyncEnumerable<Edge> GetAllEdges(
         [EnumeratorCancellation] CancellationToken ct = default
     )
@@ -247,9 +238,6 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         await tx.CommitAsync(ct);
     }
 
-    ///
-    /// Replaces: db.Edges.RemoveRange(edgesToRemove)
-    ///
     public async Task RemoveEdges(IEnumerable<Edge> edgesToRemove, CancellationToken ct = default)
     {
         await using var conn = await OpenConnection(ct);
@@ -271,19 +259,13 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         await tx.CommitAsync(ct);
     }
 
-    // =========================================================================
-    // FTS5 SEARCH
-    // =========================================================================
-    ///
-    /// Replaces: db.Database.SqlQueryRaw(...)
-    ///
-    public async Task<List<FtsSearchResult>> SearchFts(
+    public async Task<List<FtsSearch>> SearchFts(
         string query,
         int topK,
         CancellationToken ct = default
     )
     {
-        var results = new List<FtsSearchResult>();
+        var results = new List<FtsSearch>();
         await using var conn = await OpenConnection(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -302,7 +284,7 @@ LIMIT $topK;
         while (await reader.ReadAsync(ct))
         {
             results.Add(
-                new FtsSearchResult(
+                new FtsSearch(
                     EntityType: reader.GetString(0),
                     Title: reader.GetString(1),
                     Details: reader.GetString(2),
