@@ -6,10 +6,10 @@ using KnowledgeGraphMcp.Embedders;
 using KnowledgeGraphMcp.Graph;
 
 // --- Configuration ---
-const string JsonPath = "graph.json";
-const string ModelPath = "models/model.onnx";
-const string VocabPath = "models/vocab.txt";
-const int EmbeddingDim = 384;
+string baseDir = AppContext.BaseDirectory;
+string ModelPath = Path.Combine(baseDir, "models", "model.onnx");
+string VocabPath = Path.Combine(baseDir, "models", "vocab.txt");
+string JsonPath = Path.Combine(baseDir, "graph.json");
 
 if (!File.Exists(JsonPath))
 {
@@ -32,19 +32,35 @@ var graph = JsonSerializer.Deserialize<GraphData>(
 ) ?? new GraphData([], []);
 
 // 2. Initialize Tokenizer & ONNX Runtime
-using var embedder = new OnnxEmbedder(ModelPath, VocabPath, EmbeddingDim);
+var nomicOptions = new OnnxEmbedderOptions
+{
+    ModelPath = EmbeddersResources.GetModelPath(),
+    Tokenizer = EmbeddersResources.GetBertTokenizer(),
+    Dimensions = 768,
+    MaxSequenceLength = 2048,
+    TextFormatter = (text, opts) =>
+    {
+        var task =
+            opts?.AdditionalProperties?.TryGetValue("task", out var t) == true
+                ? t?.ToString()
+                : "search_document";
+        return $"{task}: {text}";
+    },
+};
+
+using var embedder = new OnnxEmbeddingGenerator(nomicOptions);
 
 // 3. Initialize EF Core DbContext & Ensure Schema + FTS5 Exist
 var db = new GraphDatabase();
 
-await db.InitializeDatabaseAsync();
+await db.InitializeDatabase();
 
 // 4. Sync Nodes & Edges via EF Core Change Tracking
 await db.SyncGraphAsync(graph, embedder);
 
 // 5. Demo Searches
 Console.WriteLine("\n--- Test FTS5 BM25 Search ('database') ---");
-var ftsresults = await db.SearchFtsAsync("database", topK: 3);
+var ftsresults = await db.SearchFts("database", topK: 3);
 foreach (var r in ftsresults)
 {
     Console.WriteLine($"[{r.EntityType}] {r.Title} ({r.Details}) | BM25: {r.Score:F4}");

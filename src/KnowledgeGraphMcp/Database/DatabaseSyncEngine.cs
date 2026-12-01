@@ -10,7 +10,7 @@ public static class DatabaseSyncEngine
     public static async Task SyncGraphAsync(
         this GraphDatabase db,
         GraphData graph,
-        OnnxEmbedder embedder
+        OnnxEmbeddingGenerator embedder
     )
     {
         // Load tracked entities into memory so EF Core ChangeTracker handles diffs
@@ -57,8 +57,7 @@ public static class DatabaseSyncEngine
             .ToList();
 
         // Sync Edges
-        var existingEdges = await db.GetAllEdgesAsync()
-            .ToDictionaryAsync(e => (e.From, e.To, e.Label));
+        var existingEdges = await db.GetAllEdges().ToDictionaryAsync(e => (e.From, e.To, e.Label));
         var incomingEdgeKeys = new HashSet<(string Source, string Target, string Label)>();
         var edgesToUpsert = new List<Edge>();
 
@@ -96,9 +95,9 @@ public static class DatabaseSyncEngine
             .Values.Where(e => !incomingEdgeKeys.Contains((e.From, e.To, e.Label)))
             .ToList();
 
-        await db.RemoveNodesAsync(nodesToRemove);
-        await db.RemoveEdgesAsync(edgesToRemove);
-        await db.UpsertNodesAsync(nodesToUpsert);
-        await db.UpsertEdgesAsync(edgesToUpsert);
+        await db.RemoveNodes(nodesToRemove);
+        await db.RemoveEdges(edgesToRemove);
+        await db.UpsertNodes(nodesToUpsert);
+        await db.UpsertEdges(edgesToUpsert);
     }
 }

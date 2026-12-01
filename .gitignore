@@ -209,4 +209,6 @@ FakesAssemblies/
 
 # JetBrains Rider
 *.sln.iml
-src/KnowledgeGraphMcp/models
+*.onnx
+vocab.txt
+graph_vectors.db

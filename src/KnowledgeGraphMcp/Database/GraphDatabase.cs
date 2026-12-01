@@ -16,7 +16,7 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         DefaultTimeout = 30,
     }.ToString();
 
-    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken ct = default)
+    private async Task<SqliteConnection> OpenConnection(CancellationToken ct = default)
     {
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(ct);
@@ -28,9 +28,9 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         return connection;
     }
 
-    public async Task InitializeDatabaseAsync(CancellationToken ct = default)
+    public async Task InitializeDatabase(CancellationToken ct = default)
     {
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var cmd = conn.CreateCommand();
 
         // Note: "From" and "To" are quoted because FROM and TO are reserved keywords in SQLite.
@@ -113,7 +113,7 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         [EnumeratorCancellation] CancellationToken ct = default
     )
     {
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT Id, Name, Kind, Description, ContentHash, Embedding FROM nodes;";
 
@@ -134,9 +134,9 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         }
     }
 
-    public async Task UpsertNodesAsync(IEnumerable<Node> nodes, CancellationToken ct = default)
+    public async Task UpsertNodes(IEnumerable<Node> nodes, CancellationToken ct = default)
     {
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var cmd = conn.CreateCommand();
 
@@ -171,15 +171,11 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         await tx.CommitAsync(ct);
     }
 
-    public async Task RemoveNodesAsync(
-        IEnumerable<Node> nodesToRemove,
-        CancellationToken ct = default
-    )
+    public async Task RemoveNodes(IEnumerable<Node> nodesToRemove, CancellationToken ct = default)
     {
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var cmd = conn.CreateCommand();
-        cmd.Transaction = (SqliteTransaction)tx;
 
         cmd.CommandText = "DELETE FROM nodes WHERE Name = $name;";
         var pName = cmd.Parameters.Add("$name", SqliteType.Text);
@@ -196,11 +192,11 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
     // =========================================================================
     // EDGES OPERATIONS
     // =========================================================================
-    public async IAsyncEnumerable<Edge> GetAllEdgesAsync(
+    public async IAsyncEnumerable<Edge> GetAllEdges(
         [EnumeratorCancellation] CancellationToken ct = default
     )
     {
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """SELECT Id, "From", "To", Label, ContentHash, Embedding FROM edges;""";
 
@@ -219,9 +215,9 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
         }
     }
 
-    public async Task UpsertEdgesAsync(IEnumerable<Edge> edges, CancellationToken ct = default)
+    public async Task UpsertEdges(IEnumerable<Edge> edges, CancellationToken ct = default)
     {
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var cmd = conn.CreateCommand();
 
@@ -254,12 +250,9 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
     ///
     /// Replaces: db.Edges.RemoveRange(edgesToRemove)
     ///
-    public async Task RemoveEdgesAsync(
-        IEnumerable<Edge> edgesToRemove,
-        CancellationToken ct = default
-    )
+    public async Task RemoveEdges(IEnumerable<Edge> edgesToRemove, CancellationToken ct = default)
     {
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = (SqliteTransaction)tx;
@@ -284,14 +277,14 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
     ///
     /// Replaces: db.Database.SqlQueryRaw(...)
     ///
-    public async Task<List<FtsSearchResult>> SearchFtsAsync(
+    public async Task<List<FtsSearchResult>> SearchFts(
         string query,
         int topK,
         CancellationToken ct = default
     )
     {
         var results = new List<FtsSearchResult>();
-        await using var conn = await OpenConnectionAsync(ct);
+        await using var conn = await OpenConnection(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
 SELECT entity_type AS EntityType,

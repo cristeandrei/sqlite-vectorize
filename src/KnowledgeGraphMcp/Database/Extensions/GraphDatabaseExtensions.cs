@@ -7,7 +7,7 @@ public static partial class GraphDatabaseExtensions
 {
     public static async Task<List<VectorSearchResult>> SearchVectorAsync(
         this GraphDatabase db,
-        OnnxEmbedder embedder,
+        OnnxEmbeddingGenerator embedder,
         string query,
         int topK = 10,
         CancellationToken ct = default
@@ -19,7 +19,7 @@ public static partial class GraphDatabaseExtensions
 
         // Fetch nodes and edges concurrently
         var nodesTask = db.GetAllNodesAsync(ct).ToListAsync().AsTask();
-        var edgesTask = db.GetAllEdgesAsync(ct).ToListAsync().AsTask();
+        var edgesTask = db.GetAllEdges(ct).ToListAsync().AsTask();
         await Task.WhenAll(nodesTask, edgesTask);
 
         // Min-heap of size topK to avoid sorting all items or allocating strings for low-scoring matches
