@@ -1,19 +1,32 @@
+using System.Text.Json;
 using KnowledgeGraphMcp.Database.Entities;
 using KnowledgeGraphMcp.Embedders;
 using KnowledgeGraphMcp.Extensions;
 using KnowledgeGraphMcp.Graph;
+using Microsoft.Extensions.Logging;
 
-namespace KnowledgeGraphMcp.Database.Extensions;
+namespace KnowledgeGraphMcp.Database;
 
-public static class DatabaseSyncEngine
+public class DatabaseSyncEngine(
+    GraphDatabase graphDatabase,
+    ITextEmbedder textEmbedder,
+    ILogger<DatabaseSyncEngine> logger
+)
 {
-    public static async Task SyncGraphAsync(
-        this GraphDatabase db,
-        GraphData graph,
-        ITextEmbedder embedder
-    )
+    public async Task Sync(string graphPath, CancellationToken cancellationToken)
     {
-        var existingNodes = await db.GetAllNodesAsync().ToDictionaryAsync(e => e.Name, e => e);
+        logger.LogInformation("Syncing graph content at {GraphContent}", graphPath);
+
+        var graphContent = await File.ReadAllTextAsync(graphPath, cancellationToken);
+
+        var graph = JsonSerializer.Deserialize<GraphData>(
+            graphContent,
+            AppJsonContext.Default.GraphData
+        ) ?? new GraphData([], []);
+
+        var existingNodes = await graphDatabase
+            .GetAllNodesAsync()
+            .ToDictionaryAsync(e => e.Name, e => e);
         var incomingNodeNames = new HashSet<string>(StringComparer.Ordinal);
         var nodesToUpsert = new List<Node>();
 
@@ -35,7 +48,7 @@ public static class DatabaseSyncEngine
                         Kind = item.Kind,
                         Description = item.Description,
                         ContentHash = hash,
-                        Embedding = embedder.EmbedText(text),
+                        Embedding = textEmbedder.EmbedText(text),
                     }
                 );
             }
@@ -44,7 +57,7 @@ public static class DatabaseSyncEngine
                 entity.Kind = item.Kind;
                 entity.Description = item.Description;
                 entity.ContentHash = hash;
-                entity.Embedding = embedder.EmbedText(text);
+                entity.Embedding = textEmbedder.EmbedText(text);
 
                 nodesToUpsert.Add(entity);
             }
@@ -54,7 +67,9 @@ public static class DatabaseSyncEngine
             .Values.Where(n => !incomingNodeNames.Contains(n.Name))
             .ToList();
 
-        var existingEdges = await db.GetAllEdges().ToDictionaryAsync(e => (e.From, e.To, e.Label));
+        var existingEdges = await graphDatabase
+            .GetAllEdges()
+            .ToDictionaryAsync(e => (e.From, e.To, e.Label));
         var incomingEdgeKeys = new HashSet<(string Source, string Target, string Label)>();
         var edgesToUpsert = new List<Edge>();
 
@@ -76,14 +91,14 @@ public static class DatabaseSyncEngine
                         To = item.Target,
                         Label = item.Label,
                         ContentHash = hash,
-                        Embedding = embedder.EmbedText(text),
+                        Embedding = textEmbedder.EmbedText(text),
                     }
                 );
             }
             else if (entity.ContentHash != hash)
             {
                 entity.ContentHash = hash;
-                entity.Embedding = embedder.EmbedText(text);
+                entity.Embedding = textEmbedder.EmbedText(text);
 
                 edgesToUpsert.Add(entity);
             }
@@ -93,9 +108,9 @@ public static class DatabaseSyncEngine
             .Values.Where(e => !incomingEdgeKeys.Contains((e.From, e.To, e.Label)))
             .ToList();
 
-        await db.RemoveNodes(nodesToRemove);
-        await db.RemoveEdges(edgesToRemove);
-        await db.UpsertNodes(nodesToUpsert);
-        await db.UpsertEdges(edgesToUpsert);
+        await graphDatabase.RemoveNodes(nodesToRemove);
+        await graphDatabase.RemoveEdges(edgesToRemove);
+        await graphDatabase.UpsertNodes(nodesToUpsert);
+        await graphDatabase.UpsertEdges(edgesToUpsert);
     }
 }

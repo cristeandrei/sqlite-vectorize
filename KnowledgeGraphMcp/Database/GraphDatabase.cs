@@ -1,16 +1,18 @@
 using System.Runtime.CompilerServices;
 using KnowledgeGraphMcp.Database.Entities;
-using KnowledgeGraphMcp.Database.Extensions;
 using KnowledgeGraphMcp.Extensions;
+using KnowledgeGraphMcp.Options;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace KnowledgeGraphMcp.Database;
 
-public class GraphDatabase(string dbPath = "graph_vectors.db")
+public class GraphDatabase(IOptions<DatabaseOptions> databaseOptions, ILogger<GraphDatabase> logger)
 {
     private readonly string _connectionString = new SqliteConnectionStringBuilder
     {
-        DataSource = dbPath,
+        DataSource = databaseOptions.Value.KnowledgeGraphPath,
         Mode = SqliteOpenMode.ReadWriteCreate,
         Pooling = true,
         DefaultTimeout = 30,
@@ -32,6 +34,8 @@ public class GraphDatabase(string dbPath = "graph_vectors.db")
     {
         await using var conn = await OpenConnection(ct);
         await using var cmd = conn.CreateCommand();
+
+        logger.LogInformation("Initializing graph database {GraphDatabase}", conn.ConnectionString);
 
         cmd.CommandText = """
             PRAGMA journal_mode = WAL;

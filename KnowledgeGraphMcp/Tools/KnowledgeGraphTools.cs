@@ -8,13 +8,26 @@ namespace KnowledgeGraphMcp.Tools;
 
 [McpServerToolType]
 public sealed class KnowledgeGraphTools(
+    DatabaseSyncEngine databaseSyncEngine,
     GraphDatabase graphDatabase,
     VectorSearchService vectorSearchService
 )
 {
-    [McpServerTool(Name = "search_similarity")]
+    [McpServerTool(Name = nameof(Sync))]
+    [Description("Syncs the graph using the json representation provided.")]
+    public async Task<string> Sync(
+        [Description("Full path to the json representation of the graph")] string path,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await databaseSyncEngine.Sync(path, cancellationToken);
+
+        return "Graph synced";
+    }
+
+    [McpServerTool(Name = nameof(SemanticSearch))]
     [Description("Searches the knowledge graph using semantic vector similarity.")]
-    public async Task<string> SearchGraph(
+    public async Task<string> SemanticSearch(
         [Description("Natural language query")] string query,
         [Description("Max results")] int topK = 5,
         CancellationToken cancellationToken = default
@@ -34,9 +47,9 @@ public sealed class KnowledgeGraphTools(
         return stringBuilder.ToString();
     }
 
-    [McpServerTool(Name = "search_knowledge_graph")]
+    [McpServerTool(Name = nameof(FtsSearch))]
     [Description("Searches the knowledge graph using full text search.")]
-    public async Task<string> SearchFts(
+    public async Task<string> FtsSearch(
         [Description("Full text search query")] string query,
         [Description("Max results")] int topK = 5,
         CancellationToken cancellationToken = default

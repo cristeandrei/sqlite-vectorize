@@ -1,45 +1,55 @@
 using System.Numerics.Tensors;
+using KnowledgeGraphMcp.Options;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using Microsoft.ML.Tokenizers;
 
 namespace KnowledgeGraphMcp.Embedders;
 
-public sealed class SnowflakeArcticEmbedder : ITextEmbedder
+public sealed class AllMiniLmL6V2Embedder : ITextEmbedder
 {
-    private const int ModelDimensions = 768;
-    private const int MaxSequenceLength = 512;
-    private const string QueryPrefix = "Represent this sentence for searching relevant passages: ";
+    private const int ModelDimensions = 384;
+    private const int MaxSequenceLength = 256;
 
     private static readonly string ModelDirectory = Path.Combine(
-        AppContext.BaseDirectory,
-        "models",
-        "snowflake-arctic-embed-m-v1.5"
+        AppPaths.ModelsDirectory,
+        "all-MiniLM-L6-v2"
     );
     private static readonly string ModelPath = Path.Combine(ModelDirectory, "model.onnx");
     private static readonly string VocabPath = Path.Combine(ModelDirectory, "vocab.txt");
 
     private const string ModelUrl =
-        "https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/onnx/model_int8.onnx";
+        "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/onnx/model.onnx";
     private const string VocabUrl =
-        "https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/vocab.txt";
+        "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/vocab.txt";
 
     private readonly InferenceSession _session;
     private readonly Tokenizer _tokenizer;
+    private readonly SessionOptions _sessionOptions;
     private readonly bool _needsTokenTypeIds;
 
     public int Dimensions => ModelDimensions;
 
-    private SnowflakeArcticEmbedder(InferenceSession session, Tokenizer tokenizer)
+    public AllMiniLmL6V2Embedder()
     {
-        _session = session;
-        _tokenizer = tokenizer;
+        _sessionOptions = new SessionOptions
+        {
+            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+            IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
+        };
+
+        _tokenizer = BertTokenizer.Create(
+            VocabPath,
+            new BertOptions { LowerCaseBeforeTokenization = true }
+        );
+
+        _session = new InferenceSession(ModelPath, _sessionOptions);
+
         _needsTokenTypeIds = _session.InputMetadata.ContainsKey("token_type_ids");
     }
 
-    public static async Task<SnowflakeArcticEmbedder> CreateAsync(
-        CancellationToken cancellationToken = default
-    )
+    public async Task Create(CancellationToken cancellationToken = default)
     {
         await ModelDownloader.DownloadModelDependencies(
             ModelDirectory,
@@ -49,26 +59,11 @@ public sealed class SnowflakeArcticEmbedder : ITextEmbedder
             VocabPath,
             cancellationToken
         );
-
-        var sessionOptions = new SessionOptions
-        {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-            IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
-        };
-
-        var session = new InferenceSession(ModelPath, sessionOptions);
-        var tokenizer = BertTokenizer.Create(
-            VocabPath,
-            new BertOptions { LowerCaseBeforeTokenization = true }
-        );
-
-        return new SnowflakeArcticEmbedder(session, tokenizer);
     }
 
     public float[] EmbedText(string text) => EmbedInternal(text);
 
-    public float[] EmbedQuestion(string question) => EmbedInternal(QueryPrefix + question);
+    public float[] EmbedQuestion(string question) => EmbedInternal(question);
 
     private float[] EmbedInternal(string input)
     {
@@ -101,11 +96,32 @@ public sealed class SnowflakeArcticEmbedder : ITextEmbedder
         }
 
         using var output = _session.Run(inputs);
+        ReadOnlySpan<float> hiddenState = (
+            (DenseTensor<float>)output.First(r => r.Name == "last_hidden_state").AsTensor<float>()
+        )
+            .Buffer
+            .Span;
 
-        var sentenceEmbedding =
-            (DenseTensor<float>)output.First(r => r.Name == "sentence_embedding").AsTensor<float>();
+        var pooled = new float[ModelDimensions];
+        int tokenCount = Math.Max(ids.Count, 1);
 
-        return sentenceEmbedding.Buffer.Span[..ModelDimensions].ToArray();
+        for (int t = 0; t < ids.Count; t++)
+        {
+            TensorPrimitives.Add(
+                pooled,
+                hiddenState.Slice(t * ModelDimensions, ModelDimensions),
+                pooled
+            );
+        }
+        TensorPrimitives.Divide(pooled, tokenCount, pooled);
+
+        float norm = TensorPrimitives.Norm(pooled);
+        if (norm > 0f)
+        {
+            TensorPrimitives.Divide(pooled, norm, pooled);
+        }
+
+        return pooled;
     }
 
     public void Dispose() => _session.Dispose();

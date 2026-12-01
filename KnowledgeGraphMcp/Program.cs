@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KnowledgeGraphMcp;
 using KnowledgeGraphMcp.Database;
 using KnowledgeGraphMcp.Embedders;
 using KnowledgeGraphMcp.Graph;
@@ -22,11 +23,12 @@ builder.Services.Configure<DatabaseOptions>(
     builder.Configuration.GetSection(nameof(DatabaseOptions))
 );
 
-var embedder = await AllMiniLmL6V2Embedder.CreateAsync();
-
-builder.Services.AddSingleton<ITextEmbedder>(embedder);
+builder.Services.AddSingleton<ITextEmbedder, AllMiniLmL6V2Embedder>();
+builder.Services.AddSingleton<DatabaseSyncEngine>();
 builder.Services.AddSingleton<GraphDatabase>();
 builder.Services.AddSingleton<VectorSearchService>();
+
+builder.Services.AddHostedService<KnowledgeGraphInitializer>();
 
 builder
     .Services.AddMcpServer()
