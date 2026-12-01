@@ -1,0 +1,2 @@
+curl -L -o src/KnowledgeGraphMcp/models/model.onnx https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/onnx/model.onnx
+curl -L -o src/KnowledgeGraphMcp/models/vocab.txt https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/vocab.txt

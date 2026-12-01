@@ -7,21 +7,11 @@ using KnowledgeGraphMcp.Graph;
 
 // --- Configuration ---
 string baseDir = AppContext.BaseDirectory;
-string ModelPath = Path.Combine(baseDir, "models", "model.onnx");
-string VocabPath = Path.Combine(baseDir, "models", "vocab.txt");
 string JsonPath = Path.Combine(baseDir, "graph.json");
 
 if (!File.Exists(JsonPath))
 {
     Console.Error.WriteLine($"Missing input file: {JsonPath}");
-    return;
-}
-
-if (!File.Exists(ModelPath) || !File.Exists(VocabPath))
-{
-    Console.Error.WriteLine(
-        $"Missing ONNX model or vocab. Expected '{ModelPath}' and '{VocabPath}'."
-    );
     return;
 }
 

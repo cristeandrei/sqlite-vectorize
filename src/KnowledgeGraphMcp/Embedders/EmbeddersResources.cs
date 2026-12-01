@@ -6,8 +6,12 @@ public class EmbeddersResources
 {
     public static Tokenizer GetBertTokenizer()
     {
-        string VocabPath = Path.Combine(AppContext.BaseDirectory, "models", "vocab.txt");
-        string JsonPath = Path.Combine(AppContext.BaseDirectory, "graph.json");
+        string VocabPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "models",
+            "nomic-embed-text-v1.5",
+            "vocab.txt"
+        );
 
         var tokenizer = BertTokenizer.Create(VocabPath);
 
@@ -16,9 +20,14 @@ public class EmbeddersResources
 
     public static Tokenizer GetSentencePieceTokenizer()
     {
-        string tokenizerPath = Path.Combine(AppContext.BaseDirectory, "models", "tokenizer.json");
+        string tokenizerPath = Path.Combine(
+            AppContext.BaseDirectory,
+            "models",
+            "nomic-embed-text-v1.5",
+            "tokenizer.json"
+        );
 
-        using var jsonStream = File.OpenRead("tokenizer.json");
+        using var jsonStream = File.OpenRead(tokenizerPath);
         var tokenizer = SentencePieceTokenizer.CreateFromTokenizerJson(jsonStream);
 
         return tokenizer;
@@ -26,6 +35,11 @@ public class EmbeddersResources
 
     public static string GetModelPath()
     {
-        return Path.Combine(AppContext.BaseDirectory, "models", "model.onnx");
+        return Path.Combine(
+            AppContext.BaseDirectory,
+            "models",
+            "nomic-embed-text-v1.5",
+            "model.onnx"
+        );
     }
 }
